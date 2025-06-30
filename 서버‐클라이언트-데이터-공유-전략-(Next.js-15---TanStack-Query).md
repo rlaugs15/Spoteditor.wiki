@@ -93,20 +93,46 @@ const { data } = useQuery({
 | 서버 (fetch 캐시)    | `fetch(..., { next: { tags } })` | `revalidateTag('tag')`       | SSR   |
 | DB 쿼리 결과         | Prisma/Supabase 쿼리               | 직접 갱신                        | 서버/DB |
 
- - CSR + SSR 동기화 필요 시 removeQueries와 revalidateTag를 동시에 사용
+ - CSR + SSR 캐시 동기화가 필요한 경우, 클라이언트와 서버 각각에서 명시적으로 캐시 무효화가 필요
 
-## 예시
+### 예시
+
+#### 서버 라우트 핸들러 (SSR 무효화)
 ```ts
-// 글 작성 후 SSR + CSR 동기화
-await createLogs();
-revalidateTag('logs'); // SSR 무효화
-queryClient.removeQueries({ queryKey: ['logs'] }); // CSR 무효화
-```
-```tsx
-// 클라이언트에선 캐시된 쿼리 자동 리패치
-useQuery({
-  queryKey: ['logs'],
-  queryFn: fetchLogs,
-});
+// app/api/posts/[id]/route.ts
+import { revalidateTag } from 'next/cache';
+
+export async function PUT(req: Request, { params }) {
+  const updated = await updatePost(params.id, await req.json());
+  await revalidateTag(`post:${params.id}`); // SSR 캐시 무효화
+  return NextResponse.json(updated);
+}
 ```
 
+#### 클라이언트 훅 (CSR 무효화)
+```ts
+// hooks/useUpdatePost.ts
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+
+const useUpdatePost = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data) =>
+      fetch(`/api/posts/${data.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+    onSuccess: (_, data) => {
+      queryClient.invalidateQueries({ queryKey: ['post', data.id] }); // CSR 무효화
+    },
+  });
+};
+```
+
+### 무효화 전략 요약표
+| 항목               | 적용 위치          | 예시 함수                             |
+| ---------------- | -------------- | --------------------------------- |
+| **SSR 캐시 무효화**   | Route Handler  | `revalidateTag('post:123')`       |
+| **CSR 캐시 무효화**   | useMutation 내부 | `queryClient.removeQueries()` |
+| **쿼리 키 → 태그 통일** | queryKeys.ts   | `['post', id]` ↔ `'post:id'`      |
