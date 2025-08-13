@@ -9,7 +9,7 @@
  - 민감 정보는 안전하게 보호
  - 초기 렌더링은 빠르고 깔끔하게
  - 상태 관리는 클라이언트에서 유지
- - SSR/CSR 모두 동기화된 캐싱 전략 확보
+ - 같은 데이터에 대해 SSR/CSR 모두 따로 fetch하지 않고 동기화된 캐싱 전략 확보
 
 ## 선택한 전략 요약
 
@@ -51,8 +51,9 @@ const useUser = () =>
 ### 전략 2: dehydrate + HydrationBoundary
 
  - **문제**
-   - 서버에서 데이터를 가져와도 클라이언트에서 상태 관리가 안 되어 불편
-   - 클라이언트에서 다시 fetch하면 **중복 요청** 발생
+   - 같은 데이터를 사용하더라도 SSR과 CSR로 따로 캐시하여 불편
+   - 그로인해 SSR과 CSR 캐시가 따로 놀아 동기화가 깨지는 문제
+   - 동일 데이터를 각각 다시 fetch하면서 불필요한 **중복 요청** 발생
 
  - **해결 방식**
    - 서버 컴포넌트에서 `queryClient.prefetchQuery()`로 쿼리 수행
@@ -63,7 +64,7 @@ const useUser = () =>
 // 서버 컴포넌트
 await queryClient.prefetchQuery({
   queryKey: ['logs'],
-  queryFn: () => getLogs(), // 서버 캐시 함수
+  queryFn: () => fetchLogs(), // 데이터를 fetch하는 서버 모듈 함수
 });
 
 return (
@@ -129,7 +130,7 @@ const useUpdatePost = () => {
         body: JSON.stringify(data),
       }),
     onSuccess: (_, data) => {
-      queryClient.invalidateQueries({ queryKey: ['post', data.id] }); // CSR 무효화
+      queryClient.removeQueries({ queryKey: ['post', data.id] }); // CSR 무효화
     },
   });
 };
